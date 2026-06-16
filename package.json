@@ -1,0 +1,16 @@
+{
+  "name": "local-registry",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local npm caching proxy with registry-level version locking",
+  "scripts": {
+    "start": "verdaccio --config ./config.yaml",
+    "prestart": "node -e \"['cache/storage','cache/locks'].forEach(d => require('fs').mkdirSync(require('path').join(__dirname,d),{recursive:true}))\""
+  },
+  "bin": {
+    "lnpm": "./lnpm.js"
+  },
+  "dependencies": {
+    "verdaccio": "^6.0.0"
+  }
+}

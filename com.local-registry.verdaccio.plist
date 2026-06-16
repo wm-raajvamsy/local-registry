@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.local-registry.verdaccio</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/node</string>
+    <string>REGISTRY_DIR/node_modules/.bin/verdaccio</string>
+    <string>--config</string>
+    <string>REGISTRY_DIR/config.yaml</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>REGISTRY_DIR</string>
+
+  <key>RunAtLoad</key>
+  <true/>
+
+  <key>KeepAlive</key>
+  <true/>
+
+  <key>StandardOutPath</key>
+  <string>REGISTRY_DIR/verdaccio.log</string>
+
+  <key>StandardErrorPath</key>
+  <string>REGISTRY_DIR/verdaccio.log</string>
+</dict>
+</plist>

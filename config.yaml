@@ -1,0 +1,33 @@
+# Verdaccio config — local caching proxy registry
+storage: ./cache/storage
+auth:
+  htpasswd:
+    file: ./htpasswd
+    max_users: -1          # disable self-registration; -1 = no limit if you add users manually
+
+uplinks:
+  npmjs:
+    url: https://registry.npmjs.org/
+    cache: true            # cache all tarballs and metadata locally
+    maxage: 10m            # re-validate upstream metadata every 10 minutes
+
+packages:
+  '@*/*':
+    access: $all
+    publish: $authenticated
+    unpublish: $authenticated
+    proxy: npmjs
+
+  '**':
+    access: $all
+    publish: $authenticated
+    unpublish: $authenticated
+    proxy: npmjs
+
+server:
+  keepAliveTimeout: 60
+
+listen:
+  - localhost:4873
+
+log: { type: stdout, format: pretty, level: warn }
