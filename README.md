@@ -249,42 +249,160 @@ rm package-lock.json       # accidentally or intentionally deleted
 lnpm install               # lockfile restored from vault, exact same versions
 ```
 
-### Scenario 3 — Pin a package for all projects
+### Scenario 3 — Two projects, same package, different versions (no manual pins)
+
+This covers the most common multi-project case: two projects that legitimately need different versions of the same package. lnpm keeps them completely isolated.
+
+Each project has its own vault entry keyed by its directory path. Auto-recorded pins (`locked: false`) are just a snapshot of what was last installed — they do not enforce any version. Only manually locked pins (`lnpm set`) enforce a version.
+
+---
+
+**pkg-a** declares `"axios": "1.7.0"` in its `package.json`.  
+**pkg-b** declares `"axios": "1.18.0"` in its `package.json`.
+
+#### Part A — pkg-a installs first, then pkg-b
+
+**Step 1: pkg-a installs**
 
 ```bash
-# Downgrade axios everywhere due to a bug in a newer version
-lnpm set axios@1.7.0
-
-# In project A
-cd ~/projects/app-a
+cd pkg-a
 lnpm install
-# [lnpm] Applying 1 locked pin(s):
-#   axios  1.18.0 → 1.7.0
-
-# In project B
-cd ~/projects/app-b
-lnpm install
-# [lnpm] Applying 1 locked pin(s):
-#   axios  1.18.0 → 1.7.0
+# added 23 packages
+# [lnpm] Pins updated (29 packages) · lockfile saved  [pkg-a-a8ee674c]
 ```
 
-### Scenario 4 — Pin a transitive dependency
+What happened internally:
+- axios@1.7.0 fetched from npm, cached in Verdaccio
+- `package-lock.json` saved to `cache/locks/pkg-a-a8ee674c.lock.json`
+- All 29 resolved versions recorded in `cache/pins.json` as `locked: false`
+- `pins.json` now has `axios → 1.7.0 (auto)`
+
+**Step 2: pkg-b installs**
 
 ```bash
-# A sub-dependency of something you use introduced a regression
+cd pkg-b
+lnpm install
+# added 27 packages
+# [lnpm] Pins updated (29 packages) · lockfile saved  [pkg-b-41209f6f]
+```
+
+What happened internally:
+- axios@1.18.0 fetched and cached (1.7.0 was already cached)
+- `package-lock.json` saved to `cache/locks/pkg-b-41209f6f.lock.json`
+- `pins.json` now has `axios → 1.18.0 (auto)` — overwrote the 1.7.0 entry
+
+**Step 3: delete pkg-a's lockfile and reinstall**
+
+```bash
+cd pkg-a
+rm package-lock.json
+lnpm install
+# [lnpm] Restoring lockfile  [pkg-a-a8ee674c]   ← vault entry restored
+# up to date in 366ms
+# [lnpm] Pins updated (29 packages) · lockfile saved  [pkg-a-a8ee674c]
+```
+
+Even though `pins.json` now says `axios → 1.18.0`, pkg-a still gets **1.7.0**. This is because:
+1. The vault lockfile for `pkg-a` (`pkg-a-a8ee674c.lock.json`) is restored — it was saved with axios@1.7.0
+2. `axios` has no manual lock, so no pin override is applied
+3. npm installs exactly what the lockfile says — axios@1.7.0
+
+**pkg-b is unaffected** throughout. Its vault entry is separate.
+
+---
+
+#### Part B — pkg-b installs first, then pkg-a (reverse order)
+
+The order does not matter. Each project's vault entry is written independently.
+
+**Step 1: pkg-b installs first**
+
+```bash
+cd pkg-b
+lnpm install
+# [lnpm] Pins updated · lockfile saved  [pkg-b-41209f6f]
+# pins.json: axios → 1.18.0 (auto)
+```
+
+**Step 2: pkg-a installs**
+
+```bash
+cd pkg-a
+lnpm install
+# [lnpm] Pins updated · lockfile saved  [pkg-a-a8ee674c]
+# pins.json: axios → 1.7.0 (auto)  ← overwrites 1.18.0, but no enforcement
+```
+
+**Step 3: delete pkg-b's lockfile and reinstall**
+
+```bash
+cd pkg-b
+rm package-lock.json
+lnpm install
+# [lnpm] Restoring lockfile  [pkg-b-41209f6f]
+# up to date
+```
+
+pkg-b still gets **1.18.0** — its vault entry was untouched by pkg-a's install. `pins.json` recording `axios → 1.7.0` has no effect because there is no manual lock on axios.
+
+---
+
+**Key takeaway:** without a manual pin (`lnpm set`), the vault lockfile is the source of truth for each project individually. Auto-recorded pins are informational only — they show the last installed version globally, but they never force a version on any project.
+
+---
+
+### Scenario 4 — Force a specific version across all projects with a manual pin
+
+Use this when you want every project to use the same version — for example, a security patch or a regression fix.
+
+```bash
+# Pin axios to 1.7.0 everywhere (static change, no install triggered)
+lnpm set axios@1.7.0
+# [lnpm] Pin set: axios@1.7.0
+# [lnpm] Run "lnpm install" in any project to apply.
+
+# pkg-b currently has axios@1.18.0 in its vault lockfile
+cd pkg-b
+lnpm install
+# [lnpm] Applying 1 locked pin(s):
+#   axios  1.18.0 → 1.7.0
+# [lnpm] Pins updated · lockfile saved  [pkg-b-41209f6f]
+# pkg-b now has axios@1.7.0, vault updated
+
+# pkg-a also picks it up (already 1.7.0, so no change needed)
+cd pkg-a
+lnpm install
+# up to date — already at pinned version
+```
+
+To release the pin later:
+
+```bash
+lnpm unset axios
+# Each project reverts to its own vault lockfile version on next install
+```
+
+### Scenario 5 — Pin a transitive dependency
+
+```bash
+# A sub-dependency introduced a regression in a newer version
 lnpm set gopd@1.0.1        # no install triggered
 
-cd ~/projects/my-app
+cd my-app
 lnpm install
 # [lnpm] Applying 1 locked pin(s):
 #   gopd  1.2.0 → 1.0.1  (transitive)
-# gopd added to package.json `overrides`, NOT to `dependencies`
+# gopd is NOT added to dependencies — it goes into package.json overrides:
+# {
+#   "overrides": { "gopd": "1.0.1" }
+# }
 ```
 
-### Scenario 5 — Upgrade a pinned package
+### Scenario 6 — Upgrade a pinned package
 
 ```bash
 lnpm pins
+# [lnpm] Manual pins:
 #   axios  →  1.7.0
 
 lnpm set axios@1.18.0
@@ -296,11 +414,11 @@ lnpm install
 #   axios  1.7.0 → 1.18.0
 ```
 
-### Scenario 6 — Remove a pin and go back to npm resolution
+### Scenario 7 — Remove a pin and go back to per-project resolution
 
 ```bash
 lnpm unset axios
-lnpm install               # npm resolves axios freely per package.json semver range
+lnpm install    # each project installs what its own vault lockfile says
 ```
 
 ---
